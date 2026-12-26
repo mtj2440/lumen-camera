@@ -161,7 +161,12 @@ $('reframe').onclick = async () => {
       try { localStorage.setItem('lumen-model', '1'); } catch {}
       if (id === run) {
         const best = scores.indexOf(Math.max(...scores));
-        video.crop = best ? list[best] : null;
+        // La foto ya está guardada en memoria; aquí solo se muestra el zoom.
+        apply(best ? list[best] : null);
+        $('wide').hidden = false;
+        say(best ? `Encuadre elegido: ${(1 / list[best].s).toFixed(1)}×` : 'La vista completa es la mejor');
+        await sleep(1200);
+        if (id !== run) return void ($('reframe').disabled = false, delete video.dataset.busy);
         video.frozen = still;
         $('shutter').click();
         delete video.frozen;
