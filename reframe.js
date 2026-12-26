@@ -14,11 +14,11 @@ function say(text) {
 const canvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
 
 // La vista completa, tal como se ve en pantalla.
-function grab() {
+function grab(size = 960) {
   const box = $('frame').getBoundingClientRect();
   const vw = video.videoWidth, vh = video.videoHeight, aspect = box.width / box.height;
   const cw = Math.min(vw, vh * aspect), ch = Math.min(vh, vw / aspect);
-  const view = canvas(Math.round(960 * Math.min(1, aspect)), Math.round(960 * Math.min(1, 1 / aspect)));
+  const view = canvas(Math.round(size * Math.min(1, aspect)), Math.round(size * Math.min(1, 1 / aspect)));
   const ctx = view.getContext('2d');
   if (video.classList.contains('mirror')) { ctx.translate(view.width, 0); ctx.scale(-1, 1); }
   ctx.drawImage(video, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, view.width, view.height);
@@ -118,6 +118,7 @@ function apply(crop) {
 }
 
 function reset() {
+  $('freeze')?.remove();
   run++;
   apply(null);
   say('');
@@ -156,13 +157,17 @@ $('reframe').onclick = async () => {
       const still = await createImageBitmap(video);
       say('Foto capturada: ya puedes mover el celular. Eligiendo encuadre…');
       const view = grab();
+      // Congela en pantalla la foto capturada.
+      const freeze = Object.assign(grab(2400), { id: 'freeze' });
+      if (id === run) video.after(freeze);
       const list = [{ x: 0, y: 0, s: 1 }, ...candidates(view)];
       const scores = await rank(list.map(c => pixels(view, c, 224)), (n, total) => say(`Eligiendo encuadre: ${n} de ${total}. Ya puedes moverte.`));
       try { localStorage.setItem('lumen-model', '1'); } catch {}
       if (id === run) {
         const best = scores.indexOf(Math.max(...scores));
         // La foto ya está guardada en memoria; aquí solo se muestra el zoom.
-        apply(best ? list[best] : null);
+        video.crop = best ? list[best] : null;
+        if (best) freeze.style.transform = `scale(${1 / list[best].s}) translate(${-list[best].x * 100}%, ${-list[best].y * 100}%)`;
         $('wide').hidden = false;
         say(best ? `Encuadre elegido: ${(1 / list[best].s).toFixed(1)}×` : 'La vista completa es la mejor');
         await sleep(1200);
@@ -182,4 +187,4 @@ $('reframe').onclick = async () => {
 };
 $('viewer').addEventListener('close', reset);
 $('wide').onclick = reset;
-for (const [element, event] of [[video, 'emptied'], [video, 'resize'], [$('ratio'), 'click'], [$('zoom'), 'input']]) element.addEventListener(event, reset);
+for (const [element, event] of [[video, 'emptied'], [$('ratio'), 'click'], [$('zoom'), 'input']]) element.addEventListener(event, reset);
