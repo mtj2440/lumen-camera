@@ -47,12 +47,15 @@ export class Camera {
 
     const { width: w, height: h } = source;
     const target = w > h ? 1 / ratio : ratio;
-    const cw = Math.round(Math.min(w, h * target));
-    const ch = Math.round(Math.min(h, w / target));
+    const bw = Math.min(w, h * target), bh = Math.min(h, w / target);
+    // Recorte del auto encuadre, en coordenadas de lo que se ve en pantalla.
+    const { x = 0, y = 0, s = 1 } = this.video.crop ?? {};
+    const left = this.video.classList.contains('mirror') ? 1 - x - s : x;
+    const cw = Math.round(bw * s), ch = Math.round(bh * s);
     const canvas = document.createElement('canvas');
     canvas.width = cw;
     canvas.height = ch;
-    canvas.getContext('2d').drawImage(source, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, cw, ch);
+    canvas.getContext('2d').drawImage(source, (w - bw) / 2 + left * bw, (h - bh) / 2 + y * bh, bw * s, bh * s, 0, 0, cw, ch);
     source.close();
     const blob = await new Promise((ok, fail) =>
       canvas.toBlob(b => b ? ok(b) : fail(new Error('Sin memoria')), 'image/jpeg', 0.95));
