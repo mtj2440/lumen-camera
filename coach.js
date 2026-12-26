@@ -30,7 +30,9 @@ function grab() {
   image.height = Math.round(ch * scale);
   const ctx = image.getContext('2d');
   if (video.classList.contains('mirror')) { ctx.translate(image.width, 0); ctx.scale(-1, 1); }
-  ctx.drawImage(video, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, image.width, image.height);
+  const { x = 0, y = 0, s = 1 } = video.crop ?? {};
+  const left = video.classList.contains('mirror') ? 1 - x - s : x;
+  ctx.drawImage(video, (vw - cw) / 2 + left * cw, (vh - ch) / 2 + y * ch, cw * s, ch * s, 0, 0, image.width, image.height);
   return image;
 }
 
@@ -70,7 +72,7 @@ async function tick() {
   busy = true;
   try {
     if (!video.srcObject) clear();
-    else if (video.videoWidth && !document.hidden && !document.querySelector('dialog[open]')) {
+    else if (video.videoWidth && !document.hidden && !video.dataset.busy && !document.querySelector('dialog[open]')) {
       if (!last) message('Cargando la IA (la primera vez descarga los modelos)…');
       const frame = grab();
       const found = await detect(frame, cfg.level === 'full');
