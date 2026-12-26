@@ -128,6 +128,36 @@ for (const [event, value] of [['pointerdown', true], ['pointerup', false], ['poi
   $('preview').addEventListener(event, () => { holding = value; draw(); });
 }
 
+const wait = ms => new Promise(ok => setTimeout(ok, ms));
+
+// Mueve un control a la vista.
+function set(k, value) {
+  const input = $('adj-' + k);
+  input.value = value;
+  return input.parentElement;
+}
+
+// Muestra en la foto el resultado final, un ajuste a la vez.
+async function replay(best, id) {
+  for (const k in SLIDERS) set(k, 0);
+  draw();
+  await wait(500);
+  for (const [k, value] of Object.entries(best)) {
+    if (!value || id !== token) continue;
+    const row = set(k, 0);
+    row.classList.add('active');
+    $('editor').scrollTo({ top: row.offsetTop - $('editor').offsetTop - 40, behavior: 'smooth' });
+    for (let step = 1; step <= 15 && id === token; step++) {
+      set(k, Math.round(value * step / 15));
+      $('info').textContent = `Aplicando ${SLIDERS[k]}: ${$('adj-' + k).value}`;
+      draw();
+      await wait(50);
+    }
+    await wait(250);
+    row.classList.remove('active');
+  }
+}
+
 // La IA prueba valores y conserva los que el modelo estético puntúa mejor.
 async function aiEdit() {
   const id = token;
@@ -142,9 +172,15 @@ async function aiEdit() {
     ctx.drawImage(original, 0, 0, 224, 224);
     const base = ctx.getImageData(0, 0, 224, 224);
     const render = v => process(new ImageData(base.data.slice(), 224, 224), Object.fromEntries(Object.keys(SLIDERS).map(k => [k, (v[k] ?? 0) / 100])));
-    const score = list => rank(list.map(render), (n, total) => { if (id === token) $('info').textContent = `La IA está editando: prueba ${n} de ${total}`; });
+    const score = list => rank(list.map(render), (n, total) => {
+      if (id !== token) return;
+      for (const k in SLIDERS) set(k, list[n - 1][k] ?? 0);
+      draw();
+      $('info').textContent = `La IA está probando: ${n} de ${total}`;
+    });
     const preset = FILTERS[$('filter').value], strength = $('strength').value / 100;
     const start = Object.fromEntries(Object.entries(preset).map(([k, v]) => [k, Math.round(v * strength)]));
+    $('filter').value = 'Original';
     const first = await score([{}, start]);
     if (id !== token) return;
     let best = first[1] > first[0] ? start : {}, top = Math.max(...first);
@@ -163,9 +199,8 @@ async function aiEdit() {
       best = a >= b ? all : one;
     }
     try { localStorage.setItem('lumen-model', '1'); } catch {}
-    $('filter').value = 'Original';
-    for (const k in SLIDERS) $('adj-' + k).value = best[k] ?? 0;
-    draw();
+    await replay(best, id);
+    if (id !== token) return;
     const list = Object.entries(best).filter(([, v]) => v).map(([k, v]) => `${SLIDERS[k]} ${v > 0 ? '+' : ''}${v}`);
     $('info').textContent = list.length ? `Edición de la IA: ${list.join(', ')}` : 'La IA prefirió la foto sin cambios.';
   } catch (error) {
