@@ -58,11 +58,25 @@ function overlap(a, b) {
 }
 
 // Tres tamaños de recorte (1,5×, 2× y 2,6×); de cada uno quedan los 3 más interesantes.
+// ¿Paisaje? Cielo arriba o mucha vegetación (cálculo de color, no IA).
+function scenic(view) {
+  const { data } = pixels(view, { x: 0, y: 0, s: 1 }, 48);
+  let sky = 0, green = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i + 1], b = data[i + 2], lum = (r + g + b) / 3;
+    if (i < data.length / 3 && ((b > r + 10 && lum > 90) || lum > 185)) sky++;
+    if (g > r * 1.08 && g > b * 1.08) green++;
+  }
+  return sky / (48 * 16) > .25 || green / (48 * 48) > .3;
+}
+
 function candidates(view) {
+  const far = scenic(view);
   return [.65, .5, .38].flatMap(s => {
     const all = [], best = [];
     for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
       const c = { x: i * (1 - s) / 3, y: j * (1 - s) / 3, s };
+      if (far && c.y + c.s > .8) continue;
       all.push({ ...c, interest: interest(pixels(view, c, 48)) });
     }
     for (const c of all.sort((a, b) => b.interest - a.interest)) {
