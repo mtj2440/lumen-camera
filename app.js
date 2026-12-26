@@ -167,6 +167,7 @@ addEventListener('devicemotion', ({ accelerationIncludingGravity: g }) => {
   if (!g || g.x === null || Math.hypot(g.x, g.y) < 4) { $('level').style.visibility = 'hidden'; return; }
   const angle = Math.atan2(g.x, g.y) * 180 / Math.PI;
   const tilt = ((angle + 45) % 90 + 90) % 90 - 45;
+  $('level').dataset.tilt = tilt;
   $('level').style.visibility = 'visible';
   $('level').classList.toggle('ok', Math.abs(tilt) < 1.5);
   $('level').firstChild.style.transform = `rotate(${tilt}deg)`;
