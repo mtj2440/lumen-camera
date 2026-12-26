@@ -33,6 +33,7 @@ export class Camera {
 
   // Devuelve un JPEG recortado al centro. ratio = ancho/alto en vertical.
   async capture(ratio) {
+    const crop = this.video.crop;
     let source;
     if ('ImageCapture' in window) {
       try {
@@ -49,7 +50,7 @@ export class Camera {
     const target = w > h ? 1 / ratio : ratio;
     const bw = Math.min(w, h * target), bh = Math.min(h, w / target);
     // Recorte del auto encuadre, en coordenadas de lo que se ve en pantalla.
-    const { x = 0, y = 0, s = 1 } = this.video.crop ?? {};
+    const { x = 0, y = 0, s = 1 } = crop ?? {};
     const left = this.video.classList.contains('mirror') ? 1 - x - s : x;
     const cw = Math.round(bw * s), ch = Math.round(bh * s);
     const canvas = document.createElement('canvas');
