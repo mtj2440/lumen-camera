@@ -86,12 +86,20 @@ function candidates(view) {
   });
 }
 
-function rank(images) {
+// El modelo atiende un pedido a la vez.
+let queue = Promise.resolve();
+export function rank(images, onStep) {
+  const job = queue.then(() => send(images, onStep));
+  queue = job.catch(() => {});
+  return job;
+}
+
+function send(images, onStep) {
   worker ??= new Worker(new URL('reframe-worker.js', import.meta.url), { type: 'module' });
   return new Promise((ok, fail) => {
     worker.onmessage = ({ data }) => {
       if (data.type === 'download') say(`Descargando el modelo: ${data.percent} %`);
-      if (data.type === 'step') say(`Comparando encuadres: ${data.done} de ${data.total}. No muevas el celular.`);
+      if (data.type === 'step') onStep(data.done, data.total);
       if (data.type === 'scores') ok(data.scores);
       if (data.type === 'error') fail(new Error(data.message));
     };
@@ -145,20 +153,18 @@ $('reframe').onclick = async () => {
     say('Sostén el celular quieto…');
     if (!await steady()) say('Hay mucho movimiento. Apoya el celular y vuelve a tocar.');
     else if (id === run) {
-      const view = grab(), before = sample();
+      const still = await createImageBitmap(video);
+      say('Foto capturada: ya puedes mover el celular. Eligiendo encuadre…');
+      const view = grab();
       const list = [{ x: 0, y: 0, s: 1 }, ...candidates(view)];
-      const scores = await rank(list.map(c => pixels(view, c, 224)));
+      const scores = await rank(list.map(c => pixels(view, c, 224)), (n, total) => say(`Eligiendo encuadre: ${n} de ${total}. Ya puedes moverte.`));
       try { localStorage.setItem('lumen-model', '1'); } catch {}
       if (id === run) {
-        if (change(before, sample()) > 22) say('La escena cambió. Vuelve a tocar el botón.');
-        else {
-          const best = scores.indexOf(Math.max(...scores));
-          if (best) apply(list[best]);
-          $('wide').hidden = false;
-          say(best ? `Encuadre elegido (${(1 / list[best].s).toFixed(1)}×). Tomando la foto…` : 'La vista completa es la mejor. Tomando la foto…');
-          await sleep(1500);
-          if (id === run) $('shutter').click();
-        }
+        const best = scores.indexOf(Math.max(...scores));
+        video.crop = best ? list[best] : null;
+        video.frozen = still;
+        $('shutter').click();
+        delete video.frozen;
       }
     }
   } catch (error) {
