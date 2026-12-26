@@ -1,5 +1,6 @@
 // filters.js: la IA reconoce el contenido y elige un filtro. La edición es procesamiento tradicional.
 import { detect, measure } from './ai-analysis.js';
+import { rank } from './reframe.js';
 
 const $ = id => document.getElementById(id);
 function choose({ objects, faces, labels }, { lum, green, sky }) {
@@ -31,6 +32,7 @@ $('photo').insertAdjacentHTML('afterend', `<canvas id="preview" title="Mantén p
   <label>Filtro <select id="filter">${Object.keys(FILTERS).map(n => `<option>${n}</option>`).join('')}</select></label>
   <label>Intensidad <input id="strength" type="range" min="0" max="100" value="80"></label>
   ${Object.entries(SLIDERS).map(([k, n]) => `<label>${n} <input id="adj-${k}" type="range" min="${POSITIVE.includes(k) ? 0 : -100}" max="100" value="0"></label>`).join('')}
+  <button id="aiEdit" class="primary">Editar con IA</button>
   <button id="resetEdit">Restablecer</button>
 </div>`);
 $('photo').hidden = true;
@@ -113,9 +115,10 @@ $('photo').addEventListener('load', async () => {
     $('info').textContent = 'No pude elegir el filtro. Puedes editar a mano.';
   }
   draw();
+  if (id === token) aiEdit();
 });
 
-$('editor').addEventListener('input', draw);
+$('editor').addEventListener('input', () => { token++; draw(); });
 $('resetEdit').onclick = () => {
   $('strength').value = 80;
   for (const k in SLIDERS) $('adj-' + k).value = 0;
@@ -124,6 +127,55 @@ $('resetEdit').onclick = () => {
 for (const [event, value] of [['pointerdown', true], ['pointerup', false], ['pointerleave', false], ['pointercancel', false]]) {
   $('preview').addEventListener(event, () => { holding = value; draw(); });
 }
+
+// La IA prueba valores y conserva los que el modelo estético puntúa mejor.
+async function aiEdit() {
+  const id = token;
+  if (!original) return;
+  let known;
+  try { known = localStorage.getItem('lumen-model'); } catch {}
+  if (!known && !confirm('La edición con IA descarga una vez un modelo de unos 90 MB. ¿Continuar?')) return;
+  $('aiEdit').disabled = true;
+  try {
+    const c = Object.assign(document.createElement('canvas'), { width: 224, height: 224 });
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(original, 0, 0, 224, 224);
+    const base = ctx.getImageData(0, 0, 224, 224);
+    const render = v => process(new ImageData(base.data.slice(), 224, 224), Object.fromEntries(Object.keys(SLIDERS).map(k => [k, (v[k] ?? 0) / 100])));
+    const score = list => rank(list.map(render), (n, total) => { if (id === token) $('info').textContent = `La IA está editando: prueba ${n} de ${total}`; });
+    const preset = FILTERS[$('filter').value], strength = $('strength').value / 100;
+    const start = Object.fromEntries(Object.entries(preset).map(([k, v]) => [k, Math.round(v * strength)]));
+    const first = await score([{}, start]);
+    if (id !== token) return;
+    let best = first[1] > first[0] ? start : {}, top = Math.max(...first);
+    const tries = ['luz', 'contraste', 'altas', 'sombras', 'negro', 'saturacion', 'temperatura', 'matiz'].flatMap(k =>
+      [-1, 1].map(sign => ({ k, value: Math.max(-100, Math.min(100, (best[k] ?? 0) + sign * (k === 'luz' ? 15 : 22))) })));
+    const scores = await score(tries.map(t => ({ ...best, [t.k]: t.value })));
+    if (id !== token) return;
+    const gains = {};
+    tries.forEach((t, i) => { if (scores[i] > top + .02 && scores[i] > (gains[t.k]?.score ?? 0)) gains[t.k] = { ...t, score: scores[i] }; });
+    const singles = Object.values(gains).sort((a, b) => b.score - a.score);
+    if (singles.length) {
+      const all = { ...best, ...Object.fromEntries(singles.map(g => [g.k, g.value])) };
+      const one = { ...best, [singles[0].k]: singles[0].value };
+      const [a, b] = await score([all, one]);
+      if (id !== token) return;
+      best = a >= b ? all : one;
+    }
+    try { localStorage.setItem('lumen-model', '1'); } catch {}
+    $('filter').value = 'Original';
+    for (const k in SLIDERS) $('adj-' + k).value = best[k] ?? 0;
+    draw();
+    const list = Object.entries(best).filter(([, v]) => v).map(([k, v]) => `${SLIDERS[k]} ${v > 0 ? '+' : ''}${v}`);
+    $('info').textContent = list.length ? `Edición de la IA: ${list.join(', ')}` : 'La IA prefirió la foto sin cambios.';
+  } catch (error) {
+    console.error(error);
+    if (id === token) $('info').textContent = 'La IA no pudo editar. Revisa la conexión y toca «Editar con IA».';
+  } finally {
+    $('aiEdit').disabled = false;
+  }
+}
+$('aiEdit').onclick = aiEdit;
 
 // Exporta a resolución completa.
 $('save').onclick = () => {
