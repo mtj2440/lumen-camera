@@ -66,3 +66,5 @@ video:not(.mirror) { transition: transform .8s ease; }
 #editor label { display: grid; grid-template-columns: 100px 1fr; align-items: center; min-height: 40px; }
 #editor input { width: 100%; accent-color: var(--accent); }
 #editor select { min-height: 40px; background: var(--surface); color: inherit; border-radius: 8px; }
+#editor { max-height: 40%; }
+#editor label.active { color: var(--accent); background: var(--surface); border-radius: 8px; }
