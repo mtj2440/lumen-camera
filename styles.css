@@ -45,3 +45,9 @@ h2 { font-size: 18px; margin: 0; }
 #info { margin: 0; text-align: center; opacity: .7; }
 #toast { position: fixed; left: 16px; right: 16px; bottom: 140px; margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--surface); text-align: center; }
 #toast:empty { display: none; }
+header button { padding: 0 12px; }
+#overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#score { position: absolute; top: 8px; right: 8px; width: 52px; height: 52px; padding: 0; border-color: var(--accent); border-radius: 50%; background: #000b; font-size: 18px; }
+#hint { position: absolute; left: 8px; right: 8px; bottom: 8px; margin: 0; padding: 8px 12px; border-radius: 12px; background: #000b; text-align: center; }
+#details { overflow: auto; }
+#details select { display: block; width: 100%; min-height: 44px; background: var(--surface); color: inherit; border-radius: 8px; }
