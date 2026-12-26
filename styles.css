@@ -68,3 +68,4 @@ video:not(.mirror) { transition: transform .8s ease; }
 #editor select { min-height: 40px; background: var(--surface); color: inherit; border-radius: 8px; }
 #editor { max-height: 40%; }
 #editor label.active { color: var(--accent); background: var(--surface); border-radius: 8px; }
+#freeze { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform-origin: 0 0; transition: transform .8s ease; }
