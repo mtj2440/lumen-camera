@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#080a0e">
+<title>LUMEN — Smart Camera</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#080a0e;color:white;
+ font-family:Arial,Helvetica,sans-serif;overflow:hidden
+}
+button{font:inherit;cursor:pointer}
+#app{height:100dvh;display:flex;flex-direction:column}
+header{
+ height:62px;display:flex;align-items:center;
+ justify-content:space-between;padding:0 20px;
+ background:#080a0e;flex-shrink:0
+}
+.logo{font-size:22px;letter-spacing:5px;font-weight:700}
+.status{font-size:10px;color:#9babb7;letter-spacing:2px}
+#stage{
+ position:relative;flex:1;min-height:0;
+ background:#111820;overflow:hidden
+}
+video{
+ width:100%;height:100%;object-fit:cover;
+ display:none
+}
+#placeholder{
+ position:absolute;inset:0;display:flex;
+ flex-direction:column;align-items:center;
+ justify-content:center;text-align:center;
+ padding:25px;color:#b9c2ca
+}
+.camera-icon{font-size:55px;margin-bottom:18px}
+#placeholder p{font-size:13px;line-height:1.7}
+#guides{
+ position:absolute;inset:0;pointer-events:none;
+ display:none
+}
+.grid{
+ position:absolute;inset:0;
+ background:
+ linear-gradient(to right,transparent 33.15%,#ffffff66 33.33%,transparent 33.5%,transparent 66.4%,#ffffff66 66.66%,transparent 66.85%),
+ linear-gradient(to bottom,transparent 33.15%,#ffffff66 33.33%,transparent 33.5%,transparent 66.4%,#ffffff66 66.66%,transparent 66.85%)
+}
+.horizon{
+ position:absolute;left:0;right:0;top:50%;
+ border-top:1px solid #ffffffaa
+}
+#suggestion{
+ position:absolute;top:15px;left:12px;right:12px;
+ text-align:center;padding:11px;
+ background:#101820bb;border:1px solid #ffffff20;
+ border-radius:12px;font-size:12px;color:#e4eaf0
+}
+#bottom{
+ background:#080a0e;padding:13px 16px 22px;flex-shrink:0
+}
+#message{
+ text-align:center;font-size:11px;
+ color:#9baab8;min-height:20px;margin-bottom:10px
+}
+.controls{
+ display:flex;align-items:center;
+ justify-content:space-around;gap:8px
+}
+.control{
+ background:#202731;color:white;border:1px solid #39424d;
+ border-radius:50%;width:45px;height:45px;font-size:17px
+}
+#capture{
+ width:72px;height:72px;border-radius:50%;
+ background:white;border:5px solid #89939d;
+ box-shadow:0 0 0 3px white
+}
+#capture:active{transform:scale(.93)}
+#start{
+ background:#e8edf2;color:#10141a;border:0;
+ border-radius:25px;padding:13px 25px;font-weight:bold
+}
+#settings{
+ padding:12px 5px 0;display:flex;
+ align-items:center;justify-content:center;gap:16px
+}
+#settings button{
+ background:none;border:0;color:#c4ccd5;font-size:12px;padding:8px
+}
+#zoomBox{
+ display:none;align-items:center;justify-content:center;
+ gap:10px;padding:10px
+}
+input[type=range]{accent-color:white;width:65%}
+#gallery{
+ display:none;position:absolute;inset:0;z-index:5;
+ background:#080a0e;overflow:auto;padding:20px
+}
+.gallery-head{display:flex;justify-content:space-between;align-items:center}
+#photos{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:20px}
+.photo{width:100%;border-radius:10px}
+#gallery button{
+ background:#252d38;color:white;border:0;padding:10px 14px;border-radius:10px
+}
+#viewer{
+ display:none;position:absolute;inset:0;z-index:7;
+ background:#050607;align-items:center;justify-content:center;
+ flex-direction:column;padding:15px;gap:15px
+}
+#viewer img{max-width:100%;max-height:75%;object-fit:contain}
+#viewer button{padding:12px;border:0;border-radius:12px}
+</style>
+</head>
+
+<body>
+<div id="app">
+<header>
+ <div class="logo">LUMEN</div>
+ <div class="status" id="status">SMART CAMERA</div>
+</header>
+
+<main id="stage">
+ <video id="video" autoplay muted playsinline></video>
+
+ <div id="placeholder">
+  <div class="camera-icon">◎</div>
+  <strong>Descubre una nueva perspectiva.</strong>
+  <p>Activa la cámara para comenzar a utilizar LUMEN.</p>
+  <button id="start">ACTIVAR CÁMARA</button>
+ </div>
+
+ <div id="guides">
+  <div class="grid" id="grid"></div>
+  <div class="horizon" id="horizon"></div>
+  <div id="suggestion">Composición fotográfica</div>
+ </div>
+
+ <div id="gallery">
+  <div class="gallery-head">
+   <strong>MI GALERÍA</strong>
+   <button id="closeGallery">Cerrar</button>
+  </div>
+  <div id="photos"></div>
+  <p id="emptyGallery">Tus fotografías aparecerán aquí.</p>
+ </div>
+
+ <div id="viewer">
+  <img id="largePhoto">
+  <button id="download">Descargar fotografía</button>
+  <button id="closeViewer">Volver</button>
+ </div>
+</main>
+
+<footer id="bottom">
+ <div id="message">LUMEN está preparada.</div>
+
+ <div class="controls">
+  <button class="control" id="switch">↻</button>
+  <button class="control" id="timer">3s</button>
+  <button id="capture"></button>
+  <button class="control" id="galleryButton">▦</button>
+  <button class="control" id="gridButton">⊞</button>
+ </div>
+
+ <div id="zoomBox">
+  <span id="zoomLabel">1×</span>
+  <input id="zoom" type="range" min="1" max="3" step=".1" value="1">
+ </div>
+
+ <div id="settings">
+  <button id="horizonButton">Horizonte: ON</button>
+  <button id="analyzeButton">Smart Frame</button>
+ </div>
+</footer>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+
+let stream=null;
+let facing="environment";
+let gridOn=true;
+let horizonOn=true;
+let timerSeconds=0;
+let photos=[];
+let selectedPhoto=null;
+let zoomValue=1;
+
+const video=$("video");
+
+function message(text){
+ $("message").textContent=text;
+}
+
+async function startCamera(){
+ if(!navigator.mediaDevices?.getUserMedia){
+  message("Tu navegador no permite acceder a la cámara.");
+  return;
+ }
+ try{
+  stopCamera();
+  message("Iniciando cámara...");
+  stream=await navigator.mediaDevices.getUserMedia({
+   audio:false,
+   video:{
+    facingMode:{ideal:facing},
+    width:{ideal:1920},
+    height:{ideal:1080}
+   }
+  });
+  video.srcObject=stream;
+  await video.play();
+  $("placeholder").style.display="none";
+  video.style.display="block";
+  $("guides").style.display="block";
+  $("zoomBox").style.display="flex";
+  $("status").textContent="CAMERA ACTIVE";
+  message("Cámara activada. Encuadra tu fotografía.");
+  configureZoom();
+ }catch(error){
+  message(error.name==="NotAllowedError"
+   ?"Permite el acceso a la cámara en Chrome."
+   :"No se pudo iniciar la cámara. Comprueba sus permisos.");
+  $("status").textContent="CAMERA OFF";
+ }
+}
+
+function stopCamera(){
+ if(stream){
+  stream.getTracks().forEach(track=>track.stop());
+  stream=null;
+ }
+}
+
+function configureZoom(){
+ const track=stream?.getVideoTracks()[0];
+ const caps=track?.getCapabilities?.();
+ const input=$("zoom");
+ if(caps?.zoom){
+  input.min=caps.zoom.min;
+  input.max=Math.min(caps.zoom.max,5);
+ }else{
+  input.min=1;
+  input.max=3;
+ }
+ input.value=1;
+ zoomValue=1;
+ $("zoomLabel").textContent="1×";
+}
+
+$("start").onclick=startCamera;
+
+$("switch").onclick=async()=>{
+ if(!stream)return message("Activa primero la cámara.");
+ facing=facing==="environment"?"user":"environment";
+ await startCamera();
+};
+
+$("zoom").oninput=async()=>{
+ zoomValue=Number($("zoom").value);
+ $("zoomLabel").textContent=zoomValue.toFixed(1)+"×";
+ const track=stream?.getVideoTracks()[0];
+ try{
+  const caps=track?.getCapabilities?.();
+  if(caps?.zoom){
+   await track.applyConstraints({advanced:[{zoom:zoomValue}]});
+  }else{
+   video.style.transform=`scale(${zoomValue})`;
+  }
+ }catch(e){
+  message("Este nivel de zoom no está disponible.");
+ }
+};
+
+$("gridButton").onclick=()=>{
+ gridOn=!gridOn;
+ $("grid").style.display=gridOn?"block":"none";
+ message(gridOn?"Cuadrícula activada.":"Cuadrícula desactivada.");
+};
+
+$("horizonButton").onclick=()=>{
+ horizonOn=!horizonOn;
+ $("horizon").style.display=horizonOn?"block":"none";
+ $("horizonButton").textContent="Horizonte: "+(horizonOn?"ON":"OFF");
+};
+
+$("timer").onclick=()=>{
+ timerSeconds=timerSeconds===0?3:timerSeconds===3?5:0;
+ $("timer").textContent=timerSeconds===0?"OFF":timerSeconds+"s";
+};
+
+$("capture").onclick=async()=>{
+ if(!stream)return message("Primero activa la cámara.");
+ if(timerSeconds>0){
+  for(let i=timerSeconds;i>0;i--){
+   message("Fotografía en "+i+"...");
+   await new Promise(r=>setTimeout(r,1000));
+  }
+ }
+ const canvas=document.createElement("canvas");
+ canvas.width=video.videoWidth;
+ canvas.height=video.videoHeight;
+ const ctx=canvas.getContext("2d");
+ ctx.drawImage(video,0,0,canvas.width,canvas.height);
+ canvas.toBlob(blob=>{
+  if(!blob)return message("No se pudo guardar la fotografía.");
+  const url=URL.createObjectURL(blob);
+  photos.unshift({blob,url,date:new Date()});
+  renderGallery();
+  message("Fotografía capturada correctamente.");
+  const a=document.createElement("a");
+  a.href=url;
+  a.download="LUMEN-"+Date.now()+".jpg";
+  a.click();
+ },"image/jpeg",.92);
+};
+
+function renderGallery(){
+ $("photos").innerHTML="";
+ $("emptyGallery").style.display=photos.length?"none":"block";
+ photos.forEach((photo,index)=>{
+  const img=document.createElement("img");
+  img.src=photo.url;
+  img.className="photo";
+  img.alt="Fotografía "+(index+1);
+  img.onclick=()=>openPhoto(index);
+  $("photos").appendChild(img);
+ });
+}
+
+function openPhoto(index){
+ selectedPhoto=photos[index];
+ $("largePhoto").src=selectedPhoto.url;
+ $("viewer").style.display="flex";
+}
+
+$("download").onclick=()=>{
+ if(!selectedPhoto)return;
+ const a=document.createElement("a");
+ a.href=selectedPhoto.url;
+ a.download="LUMEN-"+Date.now()+".jpg";
+ a.click();
+};
+
+$("closeViewer").onclick=()=>{
+ $("viewer").style.display="none";
+};
+
+$("galleryButton").onclick=()=>{
+ $("gallery").style.display="block";
+ renderGallery();
+};
+
+$("closeGallery").onclick=()=>{
+ $("gallery").style.display="none";
+};
+
+$("analyzeButton").onclick=()=>{
+ message("Smart Frame: guías de composición activas. El análisis por IA llegará en una versión posterior.");
+ $("grid").style.display="block";
+ $("horizon").style.display="block";
+ gridOn=true;
+ horizonOn=true;
+};
+
+window.addEventListener("pagehide",stopCamera);
+</script>
+</body>
+</html>
