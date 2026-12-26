@@ -1,9 +1,9 @@
 // reframe.js: «Auto encuadre». Prueba recortes de la vista y acerca al que el modelo puntúa mejor.
 const $ = id => document.getElementById(id);
 const video = $('video');
-let worker, timer, options = [], index = 0, run = 0;
+let worker, timer, run = 0;
 
-$('frame').insertAdjacentHTML('beforeend', '<div id="reframeBar"><button id="reframe">Auto encuadre</button><button id="wide" hidden>Ver todo</button></div>');
+$('frame').insertAdjacentHTML('beforeend', '<div id="reframeBar"><button id="reframe">Foto automática</button><button id="wide" hidden>Cancelar</button></div>');
 
 function say(text) {
   clearTimeout(timer);
@@ -92,48 +92,69 @@ function apply(crop) {
     ? `scale(${1 / crop.s}) translate(${-crop.x * 100}%, ${-crop.y * 100}%)` + (video.classList.contains('mirror') ? ' translateX(100%) scaleX(-1)' : '')
     : '';
   $('wide').hidden = !crop;
-  $('reframe').textContent = crop ? 'Otra opción' : 'Auto encuadre';
+  $('reframe').textContent = 'Foto automática';
 }
 
 function reset() {
   run++;
-  options = [];
   apply(null);
   say('');
 }
 
-function show() {
-  apply(options[index]);
-  say(`Opción ${index + 1} de ${options.length}, zoom ${(1 / options[index].s).toFixed(1)}×`);
+const sleep = ms => new Promise(ok => setTimeout(ok, ms));
+const sample = () => pixels(grab(), { x: 0, y: 0, s: 1 }, 32).data;
+const change = (a, b) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
+
+// Espera a que la imagen esté quieta.
+async function steady() {
+  for (let i = 0; i < 15; i++) {
+    const before = sample();
+    await sleep(350);
+    if (change(before, sample()) < 9) return true;
+  }
+  return false;
 }
 
+// Foto automática: elige el encuadre, acerca y dispara.
 $('reframe').onclick = async () => {
-  if (options.length) { index = (index + 1) % options.length; return show(); }
   if (!video.srcObject || !video.videoWidth) return say('Primero activa la cámara.');
   let known;
   try { known = localStorage.getItem('lumen-model'); } catch {}
   if (!known && !confirm('La primera vez se descarga un modelo de unos 90 MB (mejor con wifi). ¿Continuar?')) return;
-  const id = ++run;
+  reset();
+  if ($('ai').getAttribute('aria-pressed') === 'true') $('ai').click();
+  const id = run;
   $('reframe').disabled = true;
+  $('wide').hidden = false;
   video.dataset.busy = '1';
   try {
-    say('Preparando la IA…');
-    const view = grab();
-    const list = [{ x: 0, y: 0, s: 1 }, ...candidates(view)];
-    const scores = await rank(list.map(c => pixels(view, c, 224)));
-    try { localStorage.setItem('lumen-model', '1'); } catch {}
-    if (id === run) {
-      options = list.slice(1).map((c, i) => ({ ...c, score: scores[i + 1] })).sort((a, b) => b.score - a.score);
-      index = 0;
-      show();
-      if (scores[0] > options[0].score) say('La IA puntúa un poco mejor la vista completa. Este es su mejor recorte.');
+    say('Sostén el celular quieto…');
+    if (!await steady()) say('Hay mucho movimiento. Apoya el celular y vuelve a tocar.');
+    else if (id === run) {
+      const view = grab(), before = sample();
+      const list = [{ x: 0, y: 0, s: 1 }, ...candidates(view)];
+      const scores = await rank(list.map(c => pixels(view, c, 224)));
+      try { localStorage.setItem('lumen-model', '1'); } catch {}
+      if (id === run) {
+        if (change(before, sample()) > 22) say('La escena cambió. Vuelve a tocar el botón.');
+        else {
+          const best = scores.indexOf(Math.max(...scores));
+          if (best) apply(list[best]);
+          $('wide').hidden = false;
+          say(best ? `Encuadre elegido (${(1 / list[best].s).toFixed(1)}×). Tomando la foto…` : 'La vista completa es la mejor. Tomando la foto…');
+          await sleep(1500);
+          if (id === run) $('shutter').click();
+        }
+      }
     }
   } catch (error) {
     console.error(error);
     say('No se pudo usar el modelo. Revisa la conexión e intenta de nuevo.');
   }
   $('reframe').disabled = false;
+  if (!video.crop) $('wide').hidden = true;
   delete video.dataset.busy;
 };
+$('viewer').addEventListener('close', reset);
 $('wide').onclick = reset;
 for (const [element, event] of [[video, 'emptied'], [video, 'resize'], [$('ratio'), 'click'], [$('zoom'), 'input']]) element.addEventListener(event, reset);
