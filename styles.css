@@ -51,3 +51,10 @@ header button { padding: 0 12px; }
 #hint { position: absolute; left: 8px; right: 8px; bottom: 8px; margin: 0; padding: 8px 12px; border-radius: 12px; background: #000b; text-align: center; }
 #details { overflow: auto; }
 #details select { display: block; width: 100%; min-height: 44px; background: var(--surface); color: inherit; border-radius: 8px; }
+video { transform-origin: 0 0; }
+video.mirror { transform: translateX(100%) scaleX(-1); }
+video:not(.mirror) { transition: transform .8s ease; }
+@media (prefers-reduced-motion: reduce) { video:not(.mirror) { transition: none; } }
+#reframeBar { position: absolute; top: 8px; left: 8px; display: flex; gap: 8px; }
+#reframeBar button { background: #000b; border-color: var(--accent); }
+#stage:has(#intro:not([hidden])) #reframeBar { display: none; }
