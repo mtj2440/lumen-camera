@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const video = $('video');
 let worker, timer, run = 0;
 
-$('frame').insertAdjacentHTML('beforeend', '<div id="reframeBar"><button id="reframe">Foto automática</button><button id="wide" hidden>Cancelar</button></div>');
+$('frame').insertAdjacentHTML('beforeend', '<div id="reframeBar"><button id="reframe">Foto automática · v2</button><button id="wide" hidden>Cancelar</button></div>');
 
 function say(text) {
   clearTimeout(timer);
@@ -114,7 +114,7 @@ function apply(crop) {
     ? `scale(${1 / crop.s}) translate(${-crop.x * 100}%, ${-crop.y * 100}%)` + (video.classList.contains('mirror') ? ' translateX(100%) scaleX(-1)' : '')
     : '';
   $('wide').hidden = !crop;
-  $('reframe').textContent = 'Foto automática';
+  $('reframe').textContent = 'Foto automática · v2';
 }
 
 function reset() {
@@ -155,11 +155,14 @@ $('reframe').onclick = async () => {
     if (!await steady()) say('Hay mucho movimiento. Apoya el celular y vuelve a tocar.');
     else if (id === run) {
       const still = await createImageBitmap(video);
-      say('Foto capturada: ya puedes mover el celular. Eligiendo encuadre…');
       const view = grab();
       // Congela en pantalla la foto capturada.
       const freeze = Object.assign(grab(2400), { id: 'freeze' });
+      // Estilo en línea: no depende de que styles.css se haya actualizado.
+      freeze.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform-origin:0 0;transition:transform .8s ease';
       if (id === run) video.after(freeze);
+      await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)));
+      say('Foto capturada: ya puedes mover el celular. Eligiendo encuadre…');
       const list = [{ x: 0, y: 0, s: 1 }, ...candidates(view)];
       const scores = await rank(list.map(c => pixels(view, c, 224)), (n, total) => say(`Eligiendo encuadre: ${n} de ${total}. Ya puedes moverte.`));
       try { localStorage.setItem('lumen-model', '1'); } catch {}
