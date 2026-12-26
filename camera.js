@@ -34,8 +34,9 @@ export class Camera {
   // Devuelve un JPEG recortado al centro. ratio = ancho/alto en vertical.
   async capture(ratio) {
     const crop = this.video.crop;
-    let source;
-    if ('ImageCapture' in window) {
+    const frozen = this.video.frozen;
+    let source = frozen;
+    if (!source && 'ImageCapture' in window) {
       try {
         const shooter = new ImageCapture(this.track);
         const max = await shooter.getPhotoCapabilities().catch(() => null);
