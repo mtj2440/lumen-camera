@@ -61,3 +61,8 @@ video:not(.mirror) { transition: transform .8s ease; }
 #filterBar { display: flex; align-items: center; gap: 12px; }
 #filterBar select { min-height: 44px; background: var(--surface); color: inherit; border-radius: 8px; }
 #strength { flex: 1; accent-color: var(--accent); }
+#preview { flex: 1; min-height: 0; width: 100%; object-fit: contain; touch-action: none; -webkit-touch-callout: none; }
+#editor { max-height: 32%; overflow-y: auto; flex-shrink: 0; }
+#editor label { display: grid; grid-template-columns: 100px 1fr; align-items: center; min-height: 40px; }
+#editor input { width: 100%; accent-color: var(--accent); }
+#editor select { min-height: 40px; background: var(--surface); color: inherit; border-radius: 8px; }
