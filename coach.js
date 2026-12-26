@@ -45,7 +45,7 @@ function draw(result) {
   const ctx = c.getContext('2d'), W = c.width, H = c.height;
   ctx.strokeStyle = '#fff9';
   ctx.strokeRect(s.x * W, s.y * H, s.w * W, s.h * H);
-  ctx.strokeStyle = ctx.fillStyle = '#e9b657';
+  ctx.strokeStyle = ctx.fillStyle = '#4aa8ff';
   ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(t.x * W, t.y * H, 16, 0, 7); ctx.stroke();
   ctx.setLineDash([6, 6]);
