@@ -1,24 +1,7 @@
-// filters.js: la IA reconoce el contenido y elige un filtro (el filtro es procesamiento tradicional).
+// filters.js: la IA reconoce el contenido y elige un filtro. La edición es procesamiento tradicional.
 import { detect, measure } from './ai-analysis.js';
 
 const $ = id => document.getElementById(id);
-// [ajustes de color, tono superpuesto, opacidad del tono]
-const FILTERS = {
-  Original: ['none'],
-  Natural: ['contrast(1.06) saturate(1.08)'],
-  Cálido: ['saturate(1.18) brightness(1.03)', '#ff9a2e', .45],
-  Frío: ['contrast(1.14) saturate(.92)', '#1f6fff', .4],
-  Vívido: ['saturate(1.38) contrast(1.1)'],
-  Retrato: ['brightness(1.05) contrast(.97) saturate(1.04)', '#ffb08a', .25],
-  Cine: ['contrast(1.18) saturate(.85) brightness(1.04)', '#0b6e75', .3]
-};
-
-$('photo').insertAdjacentHTML('afterend', `<div id="filterBar">
-  <label>Filtro <select id="filter">${Object.keys(FILTERS).map(n => `<option>${n}</option>`).join('')}</select></label>
-  <input id="strength" type="range" min="0" max="100" value="80" aria-label="Intensidad del filtro"></div>`);
-
-let original, shown, token = 0;
-
 function choose({ objects, faces, labels }, { lum, green, sky }) {
   const has = (...names) => objects.some(o => names.includes(o.name));
   const seen = regex => labels.some(l => regex.test(l));
@@ -30,55 +13,128 @@ function choose({ objects, faces, labels }, { lum, green, sky }) {
   return ['Natural', 'una escena general'];
 }
 
-async function render() {
-  const id = ++token;
-  const [css, tone, alpha] = FILTERS[$('filter').value];
-  const canvas = Object.assign(document.createElement('canvas'), { width: original.width, height: original.height });
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(original, 0, 0);
-  const strength = $('strength').value / 100;
-  ctx.globalAlpha = strength;
-  ctx.filter = css;
-  ctx.drawImage(original, 0, 0);
-  ctx.filter = 'none';
-  if (tone) {
-    ctx.globalCompositeOperation = 'soft-light';
-    ctx.globalAlpha = alpha * strength;
-    ctx.fillStyle = tone;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-  }
-  const blob = await new Promise(ok => canvas.toBlob(ok, 'image/jpeg', .95));
-  if (id !== token || !blob) return;
-  shown = URL.createObjectURL(blob);
-  const old = $('photo').src;
-  $('photo').src = shown;
-  URL.revokeObjectURL(old);
+const SLIDERS = { luz: 'Luz', contraste: 'Contraste', altas: 'Altas luces', sombras: 'Sombras', negro: 'Punto negro', saturacion: 'Saturación', temperatura: 'Temperatura', matiz: 'Matiz', nitidez: 'Nitidez', desvanecer: 'Desvanecer', vineta: 'Viñeta' };
+const POSITIVE = ['nitidez', 'desvanecer', 'vineta'];
+const FILTERS = {
+  Original: {},
+  Natural: { contraste: 10, saturacion: 10, nitidez: 20 },
+  Cálido: { temperatura: 55, saturacion: 18, luz: 6 },
+  Frío: { temperatura: -55, contraste: 22, nitidez: 30 },
+  Vívido: { saturacion: 40, contraste: 18, sombras: 15, nitidez: 25 },
+  Retrato: { luz: 8, contraste: -8, sombras: 20, temperatura: 15 },
+  Cine: { contraste: 28, saturacion: -20, negro: 20, temperatura: -15, vineta: 35 },
+  'Blanco y negro': { saturacion: -100, contraste: 25 }
+};
+
+$('photo').insertAdjacentHTML('afterend', `<canvas id="preview" title="Mantén pulsado para ver la original"></canvas>
+<div id="editor">
+  <label>Filtro <select id="filter">${Object.keys(FILTERS).map(n => `<option>${n}</option>`).join('')}</select></label>
+  <label>Intensidad <input id="strength" type="range" min="0" max="100" value="80"></label>
+  ${Object.entries(SLIDERS).map(([k, n]) => `<label>${n} <input id="adj-${k}" type="range" min="${POSITIVE.includes(k) ? 0 : -100}" max="100" value="0"></label>`).join('')}
+  <button id="resetEdit">Restablecer</button>
+</div>`);
+$('photo').hidden = true;
+
+let original, small, token = 0, frame = 0, holding = false;
+
+function values() {
+  const preset = FILTERS[$('filter').value], s = $('strength').value / 100;
+  return Object.fromEntries(Object.keys(SLIDERS).map(k => [k, ((preset[k] ?? 0) * s + Number($('adj-' + k).value)) / 100]));
 }
 
-// Cada foto que abre el visor y aún no se ha procesado.
+function scaled(max) {
+  const k = Math.min(1, max / Math.max(original.width, original.height));
+  const c = Object.assign(document.createElement('canvas'), { width: Math.round(original.width * k), height: Math.round(original.height * k) });
+  c.getContext('2d', { willReadFrequently: true }).drawImage(original, 0, 0, c.width, c.height);
+  return c;
+}
+
+function process(image, v) {
+  const { data: d, width: w, height: h } = image;
+  const gain = 2 ** v.luz, black = v.negro * .2, contrast = 1 + v.contraste * .6;
+  for (let i = 0; i < d.length; i += 4) {
+    const x = (i / 4) % w, y = Math.floor(i / 4 / w);
+    let r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
+    const l = Math.min(1, (.299 * r + .587 * g + .114 * b) * gain);
+    const tone = v.sombras * .35 * (1 - l) ** 2 + v.altas * .35 * l * l;
+    const fix = c => (((c * gain - black) / (1 - black) + tone) - .5) * contrast + .5;
+    r = fix(r) + v.temperatura * .12;
+    g = fix(g) - v.matiz * .1;
+    b = fix(b) - v.temperatura * .12;
+    const gray = .299 * r + .587 * g + .114 * b;
+    const dist = ((x / w - .5) ** 2 + (y / h - .5) ** 2) * 2;
+    const shade = 1 - v.vineta * .7 * Math.max(0, dist - .2);
+    const out = c => ((gray + (c - gray) * (1 + v.saturacion)) * (1 - v.desvanecer * .25) + v.desvanecer * .15) * shade * 255;
+    d[i] = out(r);
+    d[i + 1] = out(g);
+    d[i + 2] = out(b);
+  }
+  if (v.nitidez > 0) {
+    const src = d.slice(), row = w * 4, a = v.nitidez * .6;
+    for (let i = row; i < d.length - row; i++) {
+      if (i % 4 === 3 || i % row < 4 || i % row >= row - 4) continue;
+      d[i] = src[i] + a * (4 * src[i] - src[i - 4] - src[i + 4] - src[i - row] - src[i + row]);
+    }
+  }
+  return image;
+}
+
+function paint(source, target) {
+  target.width = source.width;
+  target.height = source.height;
+  const image = source.getContext('2d').getImageData(0, 0, source.width, source.height);
+  target.getContext('2d').putImageData(holding ? image : process(image, values()), 0, 0);
+}
+
+function draw() {
+  cancelAnimationFrame(frame);
+  frame = requestAnimationFrame(() => small && paint(small, $('preview')));
+}
+
 $('photo').addEventListener('load', async () => {
-  if ($('photo').src === shown) return;
-  const id = ++token, source = $('photo').src;
-  $('filter').disabled = $('strength').disabled = true;
+  const id = ++token;
+  original = small = null;
+  $('preview').width = 0;
   try {
-    const bitmap = await createImageBitmap(await (await fetch(source)).blob());
+    const bitmap = await createImageBitmap(await (await fetch($('photo').src)).blob());
     if (id !== token) return;
     original = bitmap;
+    small = scaled(900);
     $('filter').value = 'Original';
-    const scale = 384 / Math.max(bitmap.width, bitmap.height);
-    const small = Object.assign(document.createElement('canvas'), { width: Math.round(bitmap.width * scale), height: Math.round(bitmap.height * scale) });
-    small.getContext('2d').drawImage(bitmap, 0, 0, small.width, small.height);
+    $('resetEdit').click();
     $('info').textContent = 'Eligiendo el filtro…';
-    const [name, what] = choose(await detect(small, true), measure(small));
+    const tiny = scaled(384);
+    const [name, what] = choose(await detect(tiny, true), measure(tiny));
     if (id !== token) return;
     $('filter').value = name;
     $('info').textContent = `Detecté ${what}: filtro ${name}`;
-    await render();
   } catch (error) {
     console.error(error);
-    $('info').textContent = 'No pude elegir el filtro. Puedes escogerlo tú.';
+    $('info').textContent = 'No pude elegir el filtro. Puedes editar a mano.';
   }
-  $('filter').disabled = $('strength').disabled = !original;
+  draw();
 });
-$('filter').onchange = $('strength').onchange = () => original && render();
-$('viewer').addEventListener('close', () => { token++; original = null; });
+
+$('editor').addEventListener('input', draw);
+$('resetEdit').onclick = () => {
+  $('strength').value = 80;
+  for (const k in SLIDERS) $('adj-' + k).value = 0;
+  draw();
+};
+for (const [event, value] of [['pointerdown', true], ['pointerup', false], ['pointerleave', false], ['pointercancel', false]]) {
+  $('preview').addEventListener(event, () => { holding = value; draw(); });
+}
+
+// Exporta a resolución completa.
+$('save').onclick = () => {
+  if (!original) return;
+  const out = document.createElement('canvas');
+  holding = false;
+  paint(scaled(Infinity), out);
+  out.toBlob(blob => {
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `LUMEN_${Date.now()}.jpg` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }, 'image/jpeg', .95);
+};
+$('viewer').addEventListener('close', () => { token++; original = small = null; });
