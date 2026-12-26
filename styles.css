@@ -58,3 +58,6 @@ video:not(.mirror) { transition: transform .8s ease; }
 #reframeBar { position: absolute; top: 8px; left: 8px; display: flex; gap: 8px; }
 #reframeBar button { background: #000b; border-color: var(--accent); }
 #stage:has(#intro:not([hidden])) #reframeBar { display: none; }
+#filterBar { display: flex; align-items: center; gap: 12px; }
+#filterBar select { min-height: 44px; background: var(--surface); color: inherit; border-radius: 8px; }
+#strength { flex: 1; accent-color: var(--accent); }
