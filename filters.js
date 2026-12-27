@@ -1,6 +1,6 @@
 // filters.js: la IA reconoce el contenido y elige un filtro. La edición es procesamiento tradicional.
 import { detect, measure } from './ai-analysis.js';
-import { rank, analyze } from './reframe.js?v=7';
+import { rank, analyze } from './reframe.js?v=8';
 import { learn, forget, propose, report } from './taste.js';
 
 const $ = id => document.getElementById(id);
@@ -158,19 +158,19 @@ function set(k, value) {
 async function replay(best, id) {
   for (const k in SLIDERS) set(k, 0);
   draw();
-  await wait(500);
+  await wait(100);
   for (const [k, value] of Object.entries(best)) {
     if (!value || id !== token) continue;
     const row = set(k, 0);
     row.classList.add('active');
     $('editor').scrollTo({ top: row.offsetTop - $('editor').offsetTop - 40, behavior: 'smooth' });
-    for (let step = 1; step <= 15 && id === token; step++) {
-      set(k, Math.round(value * step / 15));
+    for (let step = 1; step <= 3 && id === token; step++) {
+      set(k, Math.round(value * step / 3));
       $('info').textContent = `Aplicando ${SLIDERS[k]}: ${$('adj-' + k).value}`;
       draw();
       await wait(50);
     }
-    await wait(250);
+    await wait(50);
     row.classList.remove('active');
   }
 }
@@ -208,11 +208,11 @@ async function aiEdit() {
     if (id !== token) return;
     let top = Math.max(...first), best = initial[first.indexOf(top)];
     const tries = ['luz', 'contraste', 'altas', 'sombras', 'negro', 'saturacion', 'temperatura', 'matiz'].flatMap(k =>
-      [-1, 1].map(sign => ({ k, value: Math.max(-100, Math.min(100, (best[k] ?? 0) + sign * (k === 'luz' ? 15 : 22))) })));
+      [-3, -2, -1, 1, 2, 3].map(step => ({ k, value: Math.max(-100, Math.min(100, (best[k] ?? 0) + step * (k === 'luz' ? 8 : 12))) })));
     const scores = await score(tries.map(t => ({ ...best, [t.k]: t.value })));
     if (id !== token) return;
     const gains = {};
-    tries.forEach((t, i) => { if (scores[i] > top + .02 && scores[i] > (gains[t.k]?.score ?? 0)) gains[t.k] = { ...t, score: scores[i] }; });
+    tries.forEach((t, i) => { if (scores[i] > top + .03 && scores[i] > (gains[t.k]?.score ?? 0)) gains[t.k] = { ...t, score: scores[i] }; });
     const singles = Object.values(gains).sort((a, b) => b.score - a.score);
     if (singles.length) {
       const all = { ...best, ...Object.fromEntries(singles.map(g => [g.k, g.value])) };
@@ -221,11 +221,14 @@ async function aiEdit() {
       if (id !== token) return;
       best = a >= b ? all : one;
     }
-    // Nitidez, desvanecer y viñeta: siempre suaves; la IA elige entre dos niveles.
-    const soft = [['nitidez', 20, 35], ['desvanecer', 6, 12], ['vineta', 14, 26]];
-    const levels = await score(soft.flatMap(([k, a, b]) => [{ ...best, [k]: a }, { ...best, [k]: b }]));
+    // Nitidez, desvanecer y viñeta: siempre suaves; la IA elige entre seis niveles.
+    const soft = [['nitidez', 12, 18, 24, 30, 36, 44], ['desvanecer', 3, 6, 9, 12, 15, 18], ['vineta', 8, 12, 16, 22, 28, 34]];
+    const levels = await score(soft.flatMap(([k, ...options]) => options.map(value => ({ ...best, [k]: value }))));
     if (id !== token) return;
-    soft.forEach(([k, a, b], i) => { best = { ...best, [k]: levels[2 * i] >= levels[2 * i + 1] ? a : b }; });
+    soft.forEach(([k, ...options], i) => {
+      const group = levels.slice(i * 6, i * 6 + 6);
+      best = { ...best, [k]: options[group.indexOf(Math.max(...group))] };
+    });
     try { localStorage.setItem('lumen-model', '1'); } catch {}
     await replay(best, id);
     if (id !== token) return;
