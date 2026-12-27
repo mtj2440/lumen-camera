@@ -1,9 +1,10 @@
+import { bonus } from './taste.js';
 // reframe.js: «Auto encuadre». Prueba recortes de la vista y acerca al que el modelo puntúa mejor.
 const $ = id => document.getElementById(id);
 const video = $('video');
 let worker, timer, run = 0;
 
-$('frame').insertAdjacentHTML('beforeend', '<div id="reframeBar"><button id="reframe">Foto automática V5</button><button id="burst">Ráfaga</button><button id="wide" hidden>Cancelar</button></div>');
+$('frame').insertAdjacentHTML('beforeend', '<div id="reframeBar"><button id="reframe">Foto automática V7</button><button id="burst">Ráfaga</button><button id="wide" hidden>Cancelar</button></div>');
 
 function say(text) {
   clearTimeout(timer);
@@ -95,24 +96,26 @@ function candidates(view) {
 
 // El modelo atiende un pedido a la vez.
 let queue = Promise.resolve();
-export function rank(images, onStep) {
-  const job = queue.then(() => send(images, onStep));
-  queue = job.catch(() => {});
-  return job;
-}
-
-function send(images, onStep) {
-  worker ??= new Worker(new URL('reframe-worker.js', import.meta.url), { type: 'module' });
-  return new Promise((ok, fail) => {
+export function analyze(images, onStep = () => {}) {
+  const job = queue.then(() => new Promise((ok, fail) => {
+    worker ??= new Worker(new URL('reframe-worker.js?v=7', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data }) => {
       if (data.type === 'download') say(`Descargando el modelo: ${data.percent} %`);
       if (data.type === 'step') onStep(data.done, data.total);
-      if (data.type === 'scores') ok(data.scores);
+      if (data.type === 'scores') ok(data);
       if (data.type === 'error') fail(new Error(data.message));
     };
     worker.onerror = e => { worker.terminate(); worker = null; fail(e); };
     worker.postMessage(images);
-  });
+  }));
+  queue = job.catch(() => {});
+  return job;
+}
+
+// Puntaje estético general más lo aprendido de tus notas.
+export async function rank(images, onStep, edits = []) {
+  const { scores, embeddings } = await analyze(images, onStep);
+  return scores.map((s, i) => s + bonus(embeddings[i], edits[i]));
 }
 
 function apply(crop) {
@@ -121,7 +124,7 @@ function apply(crop) {
     ? `scale(${1 / crop.s}) translate(${-crop.x * 100}%, ${-crop.y * 100}%)` + (video.classList.contains('mirror') ? ' translateX(100%) scaleX(-1)' : '')
     : '';
   $('wide').hidden = !crop;
-  $('reframe').textContent = 'Foto automática V5';
+  $('reframe').textContent = 'Foto automática V7';
 }
 
 function reset() {
