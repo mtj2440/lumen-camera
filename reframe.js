@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const video = $('video');
 let worker, timer, run = 0;
 
-$('frame').insertAdjacentHTML('beforeend', '<div id="reframeBar"><button id="reframe">Foto automática V7</button><button id="burst">Ráfaga</button><button id="wide" hidden>Cancelar</button></div>');
+$('frame').insertAdjacentHTML('beforeend', '<div id="reframeBar"><button id="reframe">Foto automática V8</button><button id="burst">Ráfaga</button><button id="wide" hidden>Cancelar</button></div>');
 
 function say(text) {
   clearTimeout(timer);
@@ -71,13 +71,6 @@ function scenic(view) {
   return sky / (48 * 16) > .25 || green / (48 * 48) > .3;
 }
 
-// Se prefiere acercar: la vista completa solo gana si puntúa claramente mejor.
-function pick(scores) {
-  const crops = scores.slice(1);
-  const k = crops.indexOf(Math.max(...crops)) + 1;
-  return scores[0] > scores[k] + .15 ? 0 : k;
-}
-
 function candidates(view) {
   const far = scenic(view);
   return [.65, .5, .38].flatMap(s => {
@@ -98,11 +91,11 @@ function candidates(view) {
 let queue = Promise.resolve();
 export function analyze(images, onStep = () => {}) {
   const job = queue.then(() => new Promise((ok, fail) => {
-    worker ??= new Worker(new URL('reframe-worker.js?v=7', import.meta.url), { type: 'module' });
+    worker ??= new Worker(new URL('reframe-worker.js?v=8', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data }) => {
       if (data.type === 'download') say(`Descargando el modelo: ${data.percent} %`);
       if (data.type === 'step') onStep(data.done, data.total);
-      if (data.type === 'scores') ok(data);
+      if (data.type === 'scores' || data.type === 'things') ok(data);
       if (data.type === 'error') fail(new Error(data.message));
     };
     worker.onerror = e => { worker.terminate(); worker = null; fail(e); };
@@ -124,7 +117,7 @@ function apply(crop) {
     ? `scale(${1 / crop.s}) translate(${-crop.x * 100}%, ${-crop.y * 100}%)` + (video.classList.contains('mirror') ? ' translateX(100%) scaleX(-1)' : '')
     : '';
   $('wide').hidden = !crop;
-  $('reframe').textContent = 'Foto automática V7';
+  $('reframe').textContent = 'Foto automática V8';
 }
 
 function reset() {
@@ -173,16 +166,12 @@ $('reframe').onclick = async () => {
       if (id === run) video.after(freeze);
       await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)));
       say('Foto capturada: ya puedes mover el celular. Eligiendo encuadre…');
-      const list = [{ x: 0, y: 0, s: 1 }, ...candidates(view)];
-      const scores = await rank(list.map(c => pixels(view, c, 224)), (n, total) => say(`Eligiendo encuadre: ${n} de ${total}. Ya puedes moverte.`));
+      const best = await chooseCrop(view, freeze);
       try { localStorage.setItem('lumen-model', '1'); } catch {}
       if (id === run) {
-        const best = pick(scores);
         // La foto ya está guardada en memoria; aquí solo se muestra el zoom.
-        video.crop = best ? list[best] : null;
-        if (best) freeze.style.transform = `scale(${1 / list[best].s}) translate(${-list[best].x * 100}%, ${-list[best].y * 100}%)`;
+        showCrop(freeze, best);
         $('wide').hidden = false;
-        say(best ? `Encuadre elegido: ${(1 / list[best].s).toFixed(1)}×` : 'La vista completa es la mejor');
         await sleep(1200);
         if (id !== run) return void ($('reframe').disabled = false, delete video.dataset.busy);
         video.frozen = still;
@@ -199,11 +188,38 @@ $('reframe').onclick = async () => {
   delete video.dataset.busy;
 };
 $('viewer').addEventListener('close', reset);
-// Nitidez (cálculo clásico): cuánto cambia cada punto respecto a sus vecinos.
+// Nitidez: fuerza de los bordes más definidos. Lo borroso casi no tiene.
 function sharpness({ data }) {
-  let sum = 0;
-  for (let i = 1600; i < data.length - 1600; i += 4) sum += Math.abs(4 * data[i + 1] - data[i - 3] - data[i + 5] - data[i - 1599] - data[i + 1601]);
-  return sum;
+  const edges = [];
+  for (let i = 1600; i < data.length - 1600; i += 8) edges.push(Math.abs(4 * data[i + 1] - data[i - 3] - data[i + 5] - data[i - 1599] - data[i + 1601]));
+  return edges.sort((a, b) => a - b)[Math.floor(edges.length * .95)];
+}
+
+// Siempre acerca: apunta a cosas concretas, compara recortes y lo borroso resta.
+async function chooseCrop(view, hd) {
+  say('Buscando árboles, montañas, personas y más…');
+  let things = [];
+  try { things = (await analyze({ locate: pixels(view, { x: 0, y: 0, s: 1 }, 512) })).things; }
+  catch (error) { console.error(error); }
+  const far = scenic(view);
+  // En paisajes se ignoran las matas, flores y rocas cercanas de la parte baja.
+  const aimed = things.filter(t => !(far && t.y + t.h / 2 > .65 && ['planta', 'flor', 'roca'].includes(t.name))).map(t => {
+    const s = Math.max(.32, Math.min(.75, Math.max(t.w, t.h) * 1.2));
+    const place = center => Math.max(0, Math.min(1 - s, center - s / 2));
+    return { x: place(t.x + t.w / 2), y: place(t.y + t.h / 2), s, name: t.name, extra: .3 * t.weight };
+  });
+  const list = [...aimed, ...candidates(view)];
+  const scores = await rank(list.map(c => pixels(view, c, 224)), (n, all) => say(`Eligiendo encuadre: ${n} de ${all}. Ya puedes moverte.`));
+  const sharp = list.map(c => sharpness(pixels(hd, c, 400)));
+  const top = Math.max(...sharp) || 1;
+  const total = scores.map((s, i) => s + (list[i].extra ?? 0) - .6 * (1 - sharp[i] / top));
+  return list[total.indexOf(Math.max(...total))];
+}
+
+function showCrop(freeze, crop) {
+  video.crop = crop;
+  freeze.style.transform = `scale(${1 / crop.s}) translate(${-crop.x * 100}%, ${-crop.y * 100}%)`;
+  say(`Encuadre elegido${crop.name ? `: ${crop.name}` : ''}, zoom ${(1 / crop.s).toFixed(1)}×`);
 }
 
 // Toma 6 fotos seguidas y se queda con la mejor.
@@ -240,14 +256,9 @@ $('burst').onclick = async () => {
         video.after(freeze);
         say(`Elegí la foto ${best + 1} de 6. Ahora busco el encuadre…`);
         await sleep(400);
-        const view = grab(960, shots[best]);
-        const list = [{ x: 0, y: 0, s: 1 }, ...candidates(view)];
-        const framing = await rank(list.map(c => pixels(view, c, 224)), (n, all) => say(`Eligiendo encuadre: ${n} de ${all}`));
+        const crop = await chooseCrop(grab(960, shots[best]), freeze);
         if (id === run) {
-          const k = pick(framing);
-          video.crop = k ? list[k] : null;
-          if (k) freeze.style.transform = `scale(${1 / list[k].s}) translate(${-list[k].x * 100}%, ${-list[k].y * 100}%)`;
-          say(k ? `Encuadre elegido: ${(1 / list[k].s).toFixed(1)}×` : 'La vista completa es la mejor');
+          showCrop(freeze, crop);
           await sleep(1200);
         }
         if (id === run) {
