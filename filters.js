@@ -1,6 +1,7 @@
 // filters.js: la IA reconoce el contenido y elige un filtro. La edición es procesamiento tradicional.
 import { detect, measure } from './ai-analysis.js';
-import { rank } from './reframe.js?v=5';
+import { rank, analyze } from './reframe.js?v=7';
+import { learn, forget, propose, report } from './taste.js';
 
 const $ = id => document.getElementById(id);
 function choose({ objects, faces, labels }, { lum, green, sky }) {
@@ -37,7 +38,7 @@ $('photo').insertAdjacentHTML('afterend', `<canvas id="preview" title="Mantén p
   <button id="resetEdit">Restablecer</button>
 </div>`);
 $('photo').hidden = true;
-let original, small, token = 0, frame = 0, holding = false;
+let scene = 'Natural', original, small, token = 0, frame = 0, holding = false;
 
 function values() {
   const preset = FILTERS[$('filter').value], s = $('strength').value / 100;
@@ -117,6 +118,7 @@ $('photo').addEventListener('load', async () => {
     const tiny = scaled(384);
     const [name, what] = choose(await detect(tiny, true), measure(tiny));
     if (id !== token) return;
+    scene = name;
     $('filter').value = name;
     $('info').textContent = `Detecté ${what}: filtro ${name}`;
   } catch (error) {
@@ -187,18 +189,24 @@ async function aiEdit() {
     ctx.drawImage(original, 0, 0, 224, 224);
     const base = ctx.getImageData(0, 0, 224, 224);
     const render = v => process(new ImageData(base.data.slice(), 224, 224), Object.fromEntries(Object.keys(SLIDERS).map(k => [k, (v[k] ?? 0) / 100])));
+    const vector = v => Object.keys(SLIDERS).map(k => (v[k] ?? 0) / 100);
     const score = list => rank(list.map(render), (n, total) => {
       if (id !== token) return;
       for (const k in SLIDERS) set(k, list[n - 1][k] ?? 0);
       draw();
       $('info').textContent = `La IA está probando: ${n} de ${total}`;
-    });
+    }, list.map(v => ({ a: vector(v), s: scene })));
     const preset = FILTERS[$('filter').value], strength = $('strength').value / 100;
     const start = Object.fromEntries(Object.entries(preset).map(([k, v]) => [k, Math.round(v * strength)]));
     $('filter').value = 'Original';
-    const first = await score([{}, start]);
+    // Ideas del modelo de gustos para esta foto; el modelo de imagen las verifica.
+    const look = (await analyze([render({})])).embeddings[0];
+    const mins = Object.keys(SLIDERS).map(k => POSITIVE.includes(k) ? 0 : -1);
+    const ideas = propose(look, scene, mins).map(a => Object.fromEntries(Object.keys(SLIDERS).map((k, i) => [k, Math.round(a[i] * 100)])));
+    const initial = [{}, start, ...ideas];
+    const first = await score(initial);
     if (id !== token) return;
-    let best = first[1] > first[0] ? start : {}, top = Math.max(...first);
+    let top = Math.max(...first), best = initial[first.indexOf(top)];
     const tries = ['luz', 'contraste', 'altas', 'sombras', 'negro', 'saturacion', 'temperatura', 'matiz'].flatMap(k =>
       [-1, 1].map(sign => ({ k, value: Math.max(-100, Math.min(100, (best[k] ?? 0) + sign * (k === 'luz' ? 15 : 22))) })));
     const scores = await score(tries.map(t => ({ ...best, [t.k]: t.value })));
@@ -231,6 +239,41 @@ async function aiEdit() {
   }
 }
 $('aiEdit').onclick = aiEdit;
+
+// Nota del 1 al 10.
+$('editor').insertAdjacentHTML('beforebegin', `<div id="rating"><p id="learned"></p>
+  <div>${Array.from({ length: 10 }, (_, i) => `<button data-n="${i + 1}">${i + 1}</button>`).join('')}</div>
+  <button id="forget">Borrar lo aprendido</button></div>`);
+const notes = () => [...$('rating').querySelectorAll('[data-n]')];
+const ask = () => {
+  notes().forEach(b => { b.disabled = false; b.setAttribute('aria-pressed', 'false'); });
+  $('learned').textContent = `¿Cuánto te gusta esta foto? ${report(Object.values(SLIDERS))}`;
+};
+$('photo').addEventListener('load', ask);
+for (const button of notes()) button.onclick = async () => {
+  if (!original) return;
+  notes().forEach(b => b.disabled = true);
+  button.setAttribute('aria-pressed', 'true');
+  $('learned').textContent = 'Aprendiendo…';
+  try {
+    const c = Object.assign(document.createElement('canvas'), { width: 224, height: 224 });
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(original, 0, 0, 224, 224);
+    const v = values();
+    const image = process(ctx.getImageData(0, 0, 224, 224), v);
+    const a = Object.keys(SLIDERS).map(k => v[k]), s = scene;
+    const { embeddings } = await analyze([image]);
+    learn({ e: embeddings[0], a, s, r: Number(button.dataset.n) });
+    $('learned').textContent = `Guardado. ${report(Object.values(SLIDERS))}`;
+  } catch (error) {
+    console.error(error);
+    notes().forEach(b => b.disabled = false);
+    $('learned').textContent = 'No se pudo guardar la nota. Intenta de nuevo.';
+  }
+};
+$('forget').onclick = () => {
+  if (confirm('¿Borrar todo lo que LUMEN aprendió de tus notas?')) { forget(); ask(); }
+};
 
 // Exporta a resolución completa.
 $('save').onclick = () => {
