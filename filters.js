@@ -213,6 +213,11 @@ async function aiEdit() {
       if (id !== token) return;
       best = a >= b ? all : one;
     }
+    // Nitidez, desvanecer y viñeta: siempre suaves; la IA elige entre dos niveles.
+    const soft = [['nitidez', 20, 35], ['desvanecer', 6, 12], ['vineta', 14, 26]];
+    const levels = await score(soft.flatMap(([k, a, b]) => [{ ...best, [k]: a }, { ...best, [k]: b }]));
+    if (id !== token) return;
+    soft.forEach(([k, a, b], i) => { best = { ...best, [k]: levels[2 * i] >= levels[2 * i + 1] ? a : b }; });
     try { localStorage.setItem('lumen-model', '1'); } catch {}
     await replay(best, id);
     if (id !== token) return;
