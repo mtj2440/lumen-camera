@@ -28,6 +28,7 @@ const FILTERS = {
 };
 
 $('photo').insertAdjacentHTML('afterend', `<canvas id="preview" title="Mantén pulsado para ver la original"></canvas>
+<div id="compare"><button id="compareOn" aria-pressed="false">Antes y después</button><input id="split" type="range" min="0" max="100" value="50" aria-label="Divisor antes y después" hidden></div>
 <div id="editor">
   <label>Filtro <select id="filter">${Object.keys(FILTERS).map(n => `<option>${n}</option>`).join('')}</select></label>
   <label>Intensidad <input id="strength" type="range" min="0" max="100" value="80"></label>
@@ -36,7 +37,6 @@ $('photo').insertAdjacentHTML('afterend', `<canvas id="preview" title="Mantén p
   <button id="resetEdit">Restablecer</button>
 </div>`);
 $('photo').hidden = true;
-
 let original, small, token = 0, frame = 0, holding = false;
 
 function values() {
@@ -90,7 +90,16 @@ function paint(source, target) {
 
 function draw() {
   cancelAnimationFrame(frame);
-  frame = requestAnimationFrame(() => small && paint(small, $('preview')));
+  frame = requestAnimationFrame(() => {
+    if (!small) return;
+    paint(small, $('preview'));
+    if ($('split').hidden) return;
+    // Izquierda: original. Derecha: editada.
+    const c = $('preview'), ctx = c.getContext('2d'), x = c.width * $('split').value / 100;
+    if (x >= 1) ctx.drawImage(small, 0, 0, x, c.height, 0, 0, x, c.height);
+    ctx.fillStyle = '#4aa8ff';
+    ctx.fillRect(x - 2, 0, 4, c.height);
+  });
 }
 
 $('photo').addEventListener('load', async () => {
@@ -118,6 +127,12 @@ $('photo').addEventListener('load', async () => {
   if (id === token) aiEdit();
 });
 
+$('compareOn').onclick = () => {
+  $('split').hidden = !$('split').hidden;
+  $('compareOn').setAttribute('aria-pressed', !$('split').hidden);
+  draw();
+};
+$('split').oninput = draw;
 $('editor').addEventListener('input', () => { token++; draw(); });
 $('resetEdit').onclick = () => {
   $('strength').value = 80;
