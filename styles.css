@@ -72,3 +72,9 @@ video:not(.mirror) { transition: transform .8s ease; }
 #reframeBar { right: 68px; flex-wrap: wrap; }
 #compare { display: flex; align-items: center; gap: 12px; }
 #split { flex: 1; accent-color: var(--accent); }
+#rating { text-align: center; }
+#rating p { margin: 0 0 6px; }
+#rating div { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
+#rating div button { min-height: 36px; padding: 0; border-radius: 8px; }
+#forget { min-height: 28px; border: 0; background: none; font-size: 12px; opacity: .7; }
+#editor { max-height: 28%; }
