@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const video = $('video');
 let worker, timer, run = 0;
 
-$('frame').insertAdjacentHTML('beforeend', '<div id="reframeBar"><button id="reframe">Foto automática · v2</button><button id="wide" hidden>Cancelar</button></div>');
+$('frame').insertAdjacentHTML('beforeend', '<div id="reframeBar"><button id="reframe">Foto automática · v4</button><button id="burst">Ráfaga</button><button id="wide" hidden>Cancelar</button></div>');
 
 function say(text) {
   clearTimeout(timer);
@@ -14,14 +14,14 @@ function say(text) {
 const canvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
 
 // La vista completa, tal como se ve en pantalla.
-function grab(size = 960) {
+function grab(size = 960, source = video) {
   const box = $('frame').getBoundingClientRect();
-  const vw = video.videoWidth, vh = video.videoHeight, aspect = box.width / box.height;
+  const vw = source.videoWidth ?? source.width, vh = source.videoHeight ?? source.height, aspect = box.width / box.height;
   const cw = Math.min(vw, vh * aspect), ch = Math.min(vh, vw / aspect);
   const view = canvas(Math.round(size * Math.min(1, aspect)), Math.round(size * Math.min(1, 1 / aspect)));
   const ctx = view.getContext('2d');
   if (video.classList.contains('mirror')) { ctx.translate(view.width, 0); ctx.scale(-1, 1); }
-  ctx.drawImage(video, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, view.width, view.height);
+  ctx.drawImage(source, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, view.width, view.height);
   return view;
 }
 
@@ -114,7 +114,7 @@ function apply(crop) {
     ? `scale(${1 / crop.s}) translate(${-crop.x * 100}%, ${-crop.y * 100}%)` + (video.classList.contains('mirror') ? ' translateX(100%) scaleX(-1)' : '')
     : '';
   $('wide').hidden = !crop;
-  $('reframe').textContent = 'Foto automática · v2';
+  $('reframe').textContent = 'Foto automática · v4';
 }
 
 function reset() {
@@ -189,5 +189,63 @@ $('reframe').onclick = async () => {
   delete video.dataset.busy;
 };
 $('viewer').addEventListener('close', reset);
+// Nitidez (cálculo clásico): cuánto cambia cada punto respecto a sus vecinos.
+function sharpness({ data }) {
+  let sum = 0;
+  for (let i = 1600; i < data.length - 1600; i += 4) sum += Math.abs(4 * data[i + 1] - data[i - 3] - data[i + 5] - data[i - 1599] - data[i + 1601]);
+  return sum;
+}
+
+// Toma 6 fotos seguidas y se queda con la mejor.
+$('burst').onclick = async () => {
+  if (video.dataset.busy) return;
+  if (!video.srcObject || !video.videoWidth) return say('Primero activa la cámara.');
+  let known;
+  try { known = localStorage.getItem('lumen-model'); } catch {}
+  if (!known && !confirm('La primera vez se descarga un modelo de unos 90 MB (mejor con wifi). ¿Continuar?')) return;
+  reset();
+  if ($('ai').getAttribute('aria-pressed') === 'true') $('ai').click();
+  const id = run, shots = [];
+  $('burst').disabled = $('reframe').disabled = true;
+  $('wide').hidden = false;
+  video.dataset.busy = '1';
+  try {
+    for (let i = 0; i < 6 && id === run; i++) {
+      say(`Ráfaga: ${i + 1} de 6. Sigue apuntando.`);
+      shots.push(await createImageBitmap(video));
+      await sleep(300);
+    }
+    if (id === run) {
+      say('Listo, ya puedes moverte. Eligiendo la mejor…');
+      const inputs = shots.map(s => pixels(grab(960, s), { x: 0, y: 0, s: 1 }, 224));
+      const sharp = shots.map(s => sharpness(pixels(grab(960, s), { x: 0, y: 0, s: 1 }, 400)));
+      const scores = await rank(inputs, (n, total) => say(`Comparando fotos: ${n} de ${total}`));
+      try { localStorage.setItem('lumen-model', '1'); } catch {}
+      if (id === run) {
+        const top = Math.max(...sharp) || 1;
+        const total = scores.map((s, i) => s + sharp[i] / top);
+        const best = total.indexOf(Math.max(...total));
+        const freeze = Object.assign(grab(2400, shots[best]), { id: 'freeze' });
+        freeze.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover';
+        video.after(freeze);
+        say(`Elegí la foto ${best + 1} de 6`);
+        await sleep(1200);
+        if (id === run) {
+          video.frozen = shots.splice(best, 1)[0];
+          $('shutter').click();
+          delete video.frozen;
+        }
+      }
+    }
+  } catch (error) {
+    console.error(error);
+    say('No se pudo completar la ráfaga. Revisa la conexión e intenta de nuevo.');
+  }
+  shots.forEach(s => s.close());
+  $('burst').disabled = $('reframe').disabled = false;
+  if (!$('freeze')) $('wide').hidden = true;
+  delete video.dataset.busy;
+};
+
 $('wide').onclick = reset;
 for (const [element, event] of [[video, 'emptied'], [$('ratio'), 'click'], [$('zoom'), 'input']]) element.addEventListener(event, reset);
