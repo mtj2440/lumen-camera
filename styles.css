@@ -69,3 +69,6 @@ video:not(.mirror) { transition: transform .8s ease; }
 #editor { max-height: 40%; }
 #editor label.active { color: var(--accent); background: var(--surface); border-radius: 8px; }
 #freeze { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform-origin: 0 0; transition: transform .8s ease; }
+#reframeBar { right: 68px; flex-wrap: wrap; }
+#compare { display: flex; align-items: center; gap: 12px; }
+#split { flex: 1; accent-color: var(--accent); }
