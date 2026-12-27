@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const video = $('video');
 let worker, timer, run = 0;
 
-$('frame').insertAdjacentHTML('beforeend', '<div id="reframeBar"><button id="reframe">Foto automática · v4</button><button id="burst">Ráfaga</button><button id="wide" hidden>Cancelar</button></div>');
+$('frame').insertAdjacentHTML('beforeend', '<div id="reframeBar"><button id="reframe">Foto automática · v5</button><button id="burst">Ráfaga</button><button id="wide" hidden>Cancelar</button></div>');
 
 function say(text) {
   clearTimeout(timer);
@@ -114,7 +114,7 @@ function apply(crop) {
     ? `scale(${1 / crop.s}) translate(${-crop.x * 100}%, ${-crop.y * 100}%)` + (video.classList.contains('mirror') ? ' translateX(100%) scaleX(-1)' : '')
     : '';
   $('wide').hidden = !crop;
-  $('reframe').textContent = 'Foto automática · v4';
+  $('reframe').textContent = 'Foto automática · v5';
 }
 
 function reset() {
@@ -226,10 +226,20 @@ $('burst').onclick = async () => {
         const total = scores.map((s, i) => s + sharp[i] / top);
         const best = total.indexOf(Math.max(...total));
         const freeze = Object.assign(grab(2400, shots[best]), { id: 'freeze' });
-        freeze.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover';
+        freeze.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform-origin:0 0;transition:transform .8s ease';
         video.after(freeze);
-        say(`Elegí la foto ${best + 1} de 6`);
-        await sleep(1200);
+        say(`Elegí la foto ${best + 1} de 6. Ahora busco el encuadre…`);
+        await sleep(400);
+        const view = grab(960, shots[best]);
+        const list = [{ x: 0, y: 0, s: 1 }, ...candidates(view)];
+        const framing = await rank(list.map(c => pixels(view, c, 224)), (n, all) => say(`Eligiendo encuadre: ${n} de ${all}`));
+        if (id === run) {
+          const k = framing.indexOf(Math.max(...framing));
+          video.crop = k ? list[k] : null;
+          if (k) freeze.style.transform = `scale(${1 / list[k].s}) translate(${-list[k].x * 100}%, ${-list[k].y * 100}%)`;
+          say(k ? `Encuadre elegido: ${(1 / list[k].s).toFixed(1)}×` : 'La vista completa es la mejor');
+          await sleep(1200);
+        }
         if (id === run) {
           video.frozen = shots.splice(best, 1)[0];
           $('shutter').click();
