@@ -1,6 +1,6 @@
 // filters.js: la IA reconoce el contenido y elige un filtro. La edición es procesamiento tradicional.
 import { detect, measure } from './ai-analysis.js';
-import { rank } from './reframe.js';
+import { rank } from './reframe.js?v=5';
 
 const $ = id => document.getElementById(id);
 function choose({ objects, faces, labels }, { lum, green, sky }) {
